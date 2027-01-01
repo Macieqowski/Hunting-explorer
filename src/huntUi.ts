@@ -102,7 +102,7 @@ import { publicBase, canShare, shareLink, copyText, readText, printPage, saveTex
 import { alertUser, vibrate, tick, hasBackgroundLocation } from './native';
 import { openPocket, updatePocket } from './huntPocket';
 import { roleIcon, speciesIcon, standIcon } from './huntIcons';
-import { standsFromFile, sortStands, parseLatLng, fmtLatLng, nextStandName, STAND_LIMITS, type Stand, type StandKind } from './stands';
+import { standsFromFile, sortStands, groupStands, parseLatLng, fmtLatLng, nextStandName, STAND_LIMITS, type Stand, type StandKind } from './stands';
 import { openReport, closeReport } from './huntSighting';
 import { openShotSheet, closeShotSheet } from './huntShot';
 import { renderPokot, renderPokotPrint, gameName, outcomeName, groupName, pl, type PokotCtx } from './huntPokot';
@@ -456,6 +456,8 @@ const L = {
   stKind: { pl: 'Rodzaj', en: 'Type' },
   stPos: { pl: 'Położenie (szer., dł.)', en: 'Position (lat, lng)' },
   stBrokenBox: { pl: 'Powalona / uszkodzona', en: 'Fallen / damaged' },
+  stGroup: { pl: 'Łowisko', en: 'Hunting ground' },
+  stNoGroup: { pl: 'Bez łowiska', en: 'No hunting ground' },
   stDelete: { pl: 'Usuń tę', en: 'Delete this one' },
   stDone: { pl: 'Gotowe', en: 'Done' },
   stAddHere: { pl: 'Dodaj w mojej lokalizacji', en: 'Add at my location' },
@@ -954,7 +956,9 @@ function drawStands() {
 function addStandAt(lat: number, lng: number) {
   const e = standEdit;
   if (!e || e.list.length >= STAND_LIMITS.stands) return;
-  e.list.push({ name: nextStandName(e.list), kind: 'zwyzka', broken: false, lat: +lat.toFixed(6), lng: +lng.toFixed(6) });
+  const group = e.sel != null ? e.list[e.sel]?.group : undefined;
+  const same = group ? e.list.filter((s) => s.group === group) : e.list;
+  e.list.push({ name: nextStandName(same), kind: 'zwyzka', broken: false, lat: +lat.toFixed(6), lng: +lng.toFixed(6), ...(group ? { group } : {}) });
   e.sel = e.list.length - 1;
   e.dirty = true;
   rerender();
@@ -2546,6 +2550,10 @@ function renderStandEditor(): string {
           <label class="h-field"><span>${l('stPos')}</span><input type="text" inputmode="decimal" value="${fmtLatLng(s)}" data-stand-field="pos"></label>
           <label class="h-check"><input type="checkbox" data-stand-field="broken"${s.broken ? ' checked' : ''}> ${l('stBrokenBox')}</label>
         </div>
+        <div class="hst-row">
+          <label class="h-field"><span>${l('stGroup')}</span><input type="text" maxlength="${STAND_LIMITS.name}" value="${esc(s.group ?? '')}" list="hst-groups" data-stand-field="group"></label>
+          <datalist id="hst-groups">${[...new Set(e.list.map((x) => x.group).filter(Boolean))].map((g) => `<option value="${esc(g!)}"></option>`).join('')}</datalist>
+        </div>
         <div class="h-actions">
           <button type="button" class="btn small ghost" data-hunt="standDeselect">${l('stDone')}</button>
           <button type="button" class="btn small danger" data-hunt="standDel">${l('stDelete')}</button>
@@ -2564,15 +2572,22 @@ function renderStandEditor(): string {
     </div>`;
 }
 
+/** The seat list, under a heading per hunting ground when the seats have grounds. */
+function standGroupsHtml<T extends Stand>(ss: T[], li: (s: T) => string): string {
+  const groups = groupStands(ss);
+  const ul = (items: T[]) => `<ul class="hst-names">${sortStands(items).map(li).join('')}</ul>`;
+  if (groups.length === 1 && !groups[0].group) return ul(ss);
+  return groups.map((g) => `<h5 class="hst-group">${esc(g.group || l('stNoGroup'))} <span class="muted">(${g.items.length})</span></h5>${ul(g.items)}`).join('');
+}
+
 function renderStands(isLeader: boolean): string {
   if (standEdit && isLeader) {
     const e = standEdit;
-    const list = `<ul class="hst-names">${sortStands(e.list.map((s, i) => ({ ...s, i })))
-      .map(
-        (s) =>
-          `<li><button type="button" data-hunt="standPick" data-i="${s.i}"${e.sel === s.i ? ' class="hst-on"' : ''}>${standIcon(s.kind, s.broken, 18)}<span>${esc(s.name || '?')}</span></button></li>`,
-      )
-      .join('')}</ul>`;
+    const list = standGroupsHtml(
+      e.list.map((s, i) => ({ ...s, i })),
+      (s) =>
+        `<li><button type="button" data-hunt="standPick" data-i="${s.i}"${e.sel === s.i ? ' class="hst-on"' : ''}>${standIcon(s.kind, s.broken, 18)}<span>${esc(s.name || '?')}</span></button></li>`,
+    );
     return `<details class="hd-box hst-box" open><summary data-hunt="standList" data-open="true"><strong class="hst-summary">${standIcon('zwyzka', false, 18)} ${l('stands')}</strong> <span class="muted">(${e.list.length})</span></summary>
       ${renderStandEditor()}${list}</details>`;
   }
@@ -2583,12 +2598,11 @@ function renderStands(isLeader: boolean): string {
   const kindName = (s: Stand) => `${l(s.kind === 'ambona' ? 'stAmbona' : 'stZwyzka')}${s.broken ? `, ${l('stBroken')}` : ''}`;
   const note = own ? l('stHuntNote') : clubStands.length ? l('stClubNote') : '';
   const list = shown.length
-    ? `${note ? `<p class="muted small">${note}</p>` : ''}<ul class="hst-names">${sortStands(shown)
-        .map(
-          (s) =>
-            `<li><button type="button" data-hunt="standShow" data-lat="${s.lat}" data-lng="${s.lng}" title="${esc(kindName(s))}">${standIcon(s.kind, s.broken, 18)}<span>${esc(s.name)}</span></button></li>`,
-        )
-        .join('')}</ul>`
+    ? `${note ? `<p class="muted small">${note}</p>` : ''}${standGroupsHtml(
+        shown,
+        (s) =>
+          `<li><button type="button" data-hunt="standShow" data-lat="${s.lat}" data-lng="${s.lng}" title="${esc(kindName(s))}">${standIcon(s.kind, s.broken, 18)}<span>${esc(s.name)}</span></button></li>`,
+      )}`
     : locked
       ? ''
       : `<p class="muted small">${isLeader ? l('stNoneLeader') : l('stNone')}</p>`;
@@ -3036,11 +3050,18 @@ function carrierOf(k: CarcassKind): { name: string; phone: string | null; uid: s
   return { name: c.name, phone: c.phone, uid: null };
 }
 
+/** The middle of a drive's area, to tell apart stands with the same number in different grounds. */
+function driveMiddle(driveId: string | null): { lat: number; lng: number } | null {
+  const a = drives.find((d) => d.id === driveId)?.area;
+  if (!a?.length) return null;
+  return { lat: a.reduce((s, p) => s + p[0], 0) / a.length, lng: a.reduce((s, p) => s + p[1], 0) / a.length };
+}
+
 /** Position of a hunter's stand in a drive, from the seat they wrote and the shown high seats. */
 function seatAt(uid: string, driveId: string | null): Pt | null {
   if (!driveId) return null;
   const seat = seats.get(driveId)?.get(uid);
-  const st = seat ? standForSeat(seat, shownStands()) : null;
+  const st = seat ? standForSeat(seat, shownStands(), driveMiddle(driveId)) : null;
   return st ? { lat: st.lat, lng: st.lng } : null;
 }
 
@@ -3152,7 +3173,7 @@ function drawCrew() {
   const seatViews: SeatView[] = [];
   const sd = focus();
   for (const [uid, seat] of (sd && seats.get(sd.id)) || []) {
-    const st = standForSeat(seat, shownStands());
+    const st = standForSeat(seat, shownStands(), driveMiddle(sd!.id));
     if (st) seatViews.push({ lat: st.lat, lng: st.lng, label: label(uid) });
   }
   hmap.setSeats(seatViews);
@@ -3434,13 +3455,22 @@ const bearingTo = (a: Pt, b: Pt) => {
   return ((Math.atan2(y, x) / r) % 360 + 360) % 360;
 };
 
+/** Stand names for a seat field, with the ground as the hint; each name once per ground. */
+function standOptions(): string {
+  const seen = new Set<string>();
+  return sortStands(shownStands())
+    .filter((s) => !seen.has(`${s.group ?? ''}|${s.name}`) && seen.add(`${s.group ?? ''}|${s.name}`))
+    .map((s) => `<option value="${esc(s.name)}">${s.group ? esc(s.group) : ''}</option>`)
+    .join('');
+}
+
 /** A hunter's own stand in the drive to come, typed from the lottery card. */
 function renderMySeat(me: Participant): string {
   if (me.role === 'beater' || me.status !== 'confirmed') return '';
   const d = upcoming();
   if (!d) return '';
   const cur = seats.get(d.id)?.get(me.uid) ?? '';
-  const names = sortStands(shownStands()).map((s) => `<option value="${esc(s.name)}"></option>`).join('');
+  const names = standOptions();
   if (cur && !seatEdit)
     return `<div class="hr-seatcard card"><span>${standIcon('zwyzka', false, 20)} ${l('seatMine')} ${l('seatIn')} <strong>${esc(d.name)}</strong>: <strong class="hr-seatno">${esc(cur)}</strong></span>
       <button type="button" class="btn small ghost" data-hunt="seatEdit">${l('seatChange')}</button></div>`;
@@ -3465,7 +3495,7 @@ function renderSeatsLeader(): string {
       <input type="text" name="s_${esc(p.uid)}" maxlength="${CREW_LIMITS.seat}" list="hr-seat-names-l" value="${esc(m.get(p.uid) ?? '')}" placeholder="—" /></label></li>`,
     )
     .join('');
-  const names = sortStands(shownStands()).map((s) => `<option value="${esc(s.name)}"></option>`).join('');
+  const names = standOptions();
   return `<details class="hd-box hr-seats"><summary><strong>${l('seats')}</strong> <span class="muted">· ${esc(d.name)} · ${missing ? `${missing} ${l('seatsMissing')}` : ic('check', 16)}</span></summary>
     <form class="h-form" data-hunt-form="seats" data-drive="${esc(d.id)}" novalidate><ul class="hr-seatlist">${rows}</ul><datalist id="hr-seat-names-l">${names}</datalist>
     <div class="h-actions"><button type="submit" class="btn small"${btnBusy()}>${l('seatsSave')}</button></div></form></details>`;
@@ -4721,6 +4751,7 @@ export function handleHuntInput(el: HTMLElement): boolean {
       input.setAttribute('aria-invalid', String(!s.name.trim()));
     } else if (sf === 'kind') s.kind = input.value === 'ambona' ? 'ambona' : 'zwyzka';
     else if (sf === 'broken') s.broken = input.checked;
+    else if (sf === 'group') s.group = input.value.trim() ? input.value.slice(0, STAND_LIMITS.name) : undefined;
     else if (sf === 'pos') {
       const p = parseLatLng(input.value);
       input.setAttribute('aria-invalid', String(!p));

@@ -15,6 +15,8 @@ export interface Stand {
   broken: boolean;
   lat: number;
   lng: number;
+  /** The hunting ground (łowisko) it belongs to: the KML folder it came from. Numbers repeat between grounds. */
+  group?: string;
 }
 
 export const STAND_LIMITS = { stands: 300, name: 40 } as const;
@@ -83,7 +85,8 @@ export function parseKml(kml: string): Stand[] {
     let name = xmlText(tagText(body, 'name') ?? '');
     const { kind, broken } = classifyStand(name, folder);
     if (!name) name = `${kind === 'ambona' ? 'Ambona' : 'Zwyżka'} ${++unnamed}`;
-    out.push({ name: name.slice(0, STAND_LIMITS.name), kind, broken, lat: +lat.toFixed(6), lng: +lng.toFixed(6) });
+    const group = folder.slice(0, STAND_LIMITS.name);
+    out.push({ name: name.slice(0, STAND_LIMITS.name), kind, broken, lat: +lat.toFixed(6), lng: +lng.toFixed(6), ...(group ? { group } : {}) });
   }
   return out;
 }
@@ -142,11 +145,11 @@ export async function standsFromFile(buf: ArrayBuffer): Promise<Stand[]> {
 // ---------------------------------------------------------------- storage
 
 /** Database form: stands/$hunt/$i = { n, k, lat, lng, b? }. */
-export function encodeStands(ss: Stand[]): Record<string, { n: string; k: StandKind; lat: number; lng: number; b?: true }> {
+export function encodeStands(ss: Stand[]): Record<string, { n: string; k: StandKind; lat: number; lng: number; b?: true; g?: string }> {
   return Object.fromEntries(
     ss.slice(0, STAND_LIMITS.stands).map((s, i) => [
       `s${String(i).padStart(3, '0')}`,
-      { n: s.name.slice(0, STAND_LIMITS.name) || '?', k: s.kind, lat: +s.lat.toFixed(6), lng: +s.lng.toFixed(6), ...(s.broken ? { b: true as const } : {}) },
+      { n: s.name.slice(0, STAND_LIMITS.name) || '?', k: s.kind, lat: +s.lat.toFixed(6), lng: +s.lng.toFixed(6), ...(s.broken ? { b: true as const } : {}), ...(s.group?.trim() ? { g: s.group.trim().slice(0, STAND_LIMITS.name) } : {}) },
     ]),
   );
 }
@@ -158,9 +161,20 @@ export function parseStands(v: unknown): Stand[] {
     if (!raw || typeof raw !== 'object') continue;
     const o = raw as Record<string, unknown>;
     if (typeof o.n !== 'string' || (o.k !== 'zwyzka' && o.k !== 'ambona') || !isNum(o.lat) || !isNum(o.lng)) continue;
-    out.push({ name: o.n, kind: o.k, broken: o.b === true, lat: o.lat, lng: o.lng });
+    out.push({ name: o.n, kind: o.k, broken: o.b === true, lat: o.lat, lng: o.lng, ...(typeof o.g === 'string' && o.g ? { group: o.g } : {}) });
   }
   return out;
+}
+
+/** Seats split by hunting ground, in the order the grounds first appear; seats without one come last. */
+export function groupStands<T extends Pick<Stand, 'group'>>(ss: T[]): { group: string; items: T[] }[] {
+  const m = new Map<string, T[]>();
+  for (const s of ss) {
+    const g = s.group ?? '';
+    if (!m.has(g)) m.set(g, []);
+    m.get(g)!.push(s);
+  }
+  return [...m].map(([group, items]) => ({ group, items })).sort((a, b) => (a.group ? 0 : 1) - (b.group ? 0 : 1));
 }
 
 /** Natural order for a list: "2" before "10", "9" before "9A", names after numbers. */
