@@ -186,11 +186,34 @@ export function parseSeats(v: unknown): Map<string, Map<string, string>> {
 
 export const cleanSeat = (s: string) => s.replace(/\s+/g, ' ').trim().slice(0, CREW_LIMITS.seat);
 
-/** The stand a seat refers to: same name, ignoring case, spaces and a "nr"/"#" prefix. */
-export function standForSeat<S extends { name: string }>(seat: string, stands: S[]): S | null {
+/**
+ * The stand a seat refers to: same name, ignoring case, spaces and a "nr"/"#" prefix; "13" also
+ * finds "13 mniej więcej", and "Dolina 13" picks the ground. When grounds repeat a number, the
+ * stand nearest `near` (the drive) wins.
+ */
+export function standForSeat<S extends { name: string; group?: string; lat?: number; lng?: number }>(
+  seat: string,
+  stands: S[],
+  near?: { lat: number; lng: number } | null,
+): S | null {
   const norm = (s: string) => s.toLowerCase().replace(/^(nr\.?|#)\s*/, '').replace(/\s+/g, '');
+  const code = (s: string) => s.toLowerCase().match(/^(?:nr\.?\s*|#\s*)?(\d+[a-z]?)(?![a-z0-9])/)?.[1] ?? null;
   const k = norm(seat);
-  return k ? stands.find((s) => norm(s.name) === k) ?? null : null;
+  if (!k) return null;
+  const pick = (ms: S[]) => {
+    if (ms.length < 2 || !near) return ms[0] ?? null;
+    const d = (s: S) => (s.lat == null || s.lng == null ? Infinity : (s.lat - near.lat) ** 2 + ((s.lng - near.lng) * Math.cos((near.lat * Math.PI) / 180)) ** 2);
+    return ms.reduce((a, b) => (d(b) < d(a) ? b : a));
+  };
+  const ground = (s: S) => norm(s.group ?? '');
+  // In one ground the exact name beats the number alone: "23A" is not "23A powalona" next to it.
+  const find = (key: (s: S, name: string) => string) => {
+    const exact = stands.filter((s) => key(s, norm(s.name)) === k);
+    const byCode = stands.filter((s) => code(s.name) && key(s, code(s.name)!) === k && !exact.some((e) => ground(e) === ground(s)));
+    // Near a drive, "13" may be "13 mniej więcej" in this ground rather than "13" in the other one.
+    return near ? pick([...exact, ...byCode]) : pick(exact.length ? exact : byCode);
+  };
+  return find((s, name) => (s.group ? ground(s) + name : '')) ?? find((_, name) => name);
 }
 
 /**

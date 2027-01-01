@@ -158,6 +158,27 @@ describe('seats', () => {
     expect(standForSeat('7', stands)).toBeNull();
     expect(standForSeat('', stands)).toBeNull();
   });
+  it('tell apart grounds that repeat a number', () => {
+    const stands = [
+      { name: '13 mniej więcej', group: 'Dolina', lat: 52.09, lng: 21.07 },
+      { name: '13', group: 'Wzgórza', lat: 52.12, lng: 21.05 },
+      { name: '21', group: 'Dolina', lat: 52.09, lng: 21.06 },
+      { name: '21', group: 'Wzgórza', lat: 52.12, lng: 21.06 },
+    ];
+    expect(standForSeat('Dolina 13', stands)).toBe(stands[0]);
+    expect(standForSeat('13', stands)).toBe(stands[1]); // exact name first
+    expect(standForSeat('13', stands, { lat: 52.09, lng: 21.07 })).toBe(stands[0]); // but near the drive, its own ground
+    expect(standForSeat('21', stands, { lat: 52.09, lng: 21.06 })).toBe(stands[2]);
+    expect(standForSeat('21', stands, { lat: 52.13, lng: 21.06 })).toBe(stands[3]);
+    expect(standForSeat('wzgórza21', stands)).toBe(stands[3]);
+    expect(standForSeat('13', [stands[0]])).toBe(stands[0]); // "13" finds "13 mniej więcej"
+    const fallen = [
+      { name: '23A powalona', group: 'Dolina', lat: 52.09, lng: 21.06 },
+      { name: '23A', group: 'Dolina', lat: 52.1, lng: 21.06 },
+    ];
+    expect(standForSeat('23A', fallen, { lat: 52.09, lng: 21.06 })).toBe(fallen[1]); // not the fallen one, though nearer
+    expect(standForSeat('Dolina 23A', fallen, { lat: 52.09, lng: 21.06 })).toBe(fallen[1]);
+  });
   it('focus on the running, else the next planned, else the last drive', () => {
     const d = (id: string, startedAt: number | null, endedAt: number | null) => ({ id, startedAt, endedAt });
     expect(focusDrive([d('a', 1, 2), d('b', 3, null), d('c', null, null)])?.id).toBe('b');

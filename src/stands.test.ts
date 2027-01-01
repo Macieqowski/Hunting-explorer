@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { deflateRawSync } from 'node:zlib';
-import { classifyStand, parseKml, kmlFromKmz, standsFromFile, encodeStands, parseStands, sortStands, parseLatLng, nextStandName } from './stands';
+import { classifyStand, parseKml, kmlFromKmz, standsFromFile, encodeStands, parseStands, sortStands, parseLatLng, nextStandName, groupStands } from './stands';
 
 // Made-up points, in the shape Google My Maps exports.
 const KML = `<?xml version="1.0" encoding="UTF-8"?>
@@ -137,5 +137,27 @@ describe('editing helpers', () => {
   it('numbers new seats after the highest one', () => {
     expect(nextStandName([{ name: '9A' }, { name: '24' }, { name: 'Ambona' }])).toBe('25');
     expect(nextStandName([])).toBe('1');
+  });
+});
+
+describe('hunting grounds', () => {
+  const two = `<kml><Document><Folder><name>Dolina</name>
+    <Placemark><name>1</name><Point><coordinates>21.07,52.09</coordinates></Point></Placemark>
+    <Placemark><name>23A powalona</name><Point><coordinates>21.06,52.09</coordinates></Point></Placemark>
+  </Folder><Folder><name>Wzgórza</name>
+    <Placemark><name>1</name><Point><coordinates>21.05,52.12</coordinates></Point></Placemark>
+  </Folder></Document></kml>`;
+  it('keep the folder as the ground, so repeated numbers stay apart', () => {
+    const ss = parseKml(two);
+    expect(ss.map((s) => `${s.group}/${s.name}`)).toEqual(['Dolina/1', 'Dolina/23A powalona', 'Wzgórza/1']);
+    expect(ss[1].broken).toBe(true);
+    const enc = encodeStands(ss);
+    expect(enc.s002).toEqual({ n: '1', k: 'zwyzka', lat: 52.12, lng: 21.05, g: 'Wzgórza' });
+    expect(parseStands(enc)).toEqual(ss);
+    expect(groupStands([{ group: undefined }, { group: 'B' }, { group: 'A' }, { group: 'B' }]).map((g) => [g.group, g.items.length])).toEqual([
+      ['B', 2],
+      ['A', 1],
+      ['', 1],
+    ]);
   });
 });

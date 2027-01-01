@@ -1489,3 +1489,4 @@ input[type='checkbox'], input[type='radio'] { width: 18px; height: 18px; accent-
 .h-linkopen .h-invite input { font-size: 1rem; } /* under 16 px the iPhone zooms in on focus */
 .h-inapp { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 12px; }
 .h-inapp p { margin: 0; flex: 1 1 220px; }
+.hst-group { margin: 8px 0 2px; font-size: 0.9em; }

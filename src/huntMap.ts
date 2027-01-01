@@ -502,7 +502,7 @@ export function createHuntMap(text: HuntMapText): HuntMap {
           });
         } else
           marker.bindPopup(() => {
-            const rows = [`<strong>${esc(s.name)}</strong>`, esc(text.standKind(s.kind)) + (s.broken ? ` · ${esc(text.standBroken)}` : '')];
+            const rows = [`<strong>${esc(s.name)}</strong>${s.group ? ` · ${esc(s.group)}` : ''}`, esc(text.standKind(s.kind)) + (s.broken ? ` · ${esc(text.standBroken)}` : '')];
             const mine = markers.get(myUid);
             if (mine) rows.push(`${esc(text.distance)}: ${fmtM(distanceM(mine.pos, s))}`);
             return rows.join('<br>');

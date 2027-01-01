@@ -312,6 +312,11 @@ describe('stands', () => {
     await assertFails(set(ref(db('a'), 'stands/h1/s002'), stands.s000));
     await assertSucceeds(set(ref(db('lead'), 'stands/h1'), { s000: stands.s000 }));
   });
+  it('may name their hunting ground', async () => {
+    await assertSucceeds(set(ref(db('lead'), 'stands/h1'), { s000: { ...stands.s000, g: 'Dolina' } }));
+    await assertFails(set(ref(db('lead'), 'stands/h1'), { s000: { ...stands.s000, g: '' } }));
+    await assertFails(set(ref(db('lead'), 'stands/h1'), { s000: { ...stands.s000, g: 'x'.repeat(41) } }));
+  });
   it('need a name, a known kind and coordinates', async () => {
     await assertFails(set(ref(db('lead'), 'stands/h1'), { s000: { ...stands.s000, n: '' } }));
     await assertFails(set(ref(db('lead'), 'stands/h1'), { s000: { ...stands.s000, n: 'x'.repeat(41) } }));
@@ -353,6 +358,7 @@ describe('club stands', () => {
     await assertFails(get(ref(db('x'), 'club/access')));
     await assertFails(set(ref(db('x'), 'club/access/x'), true));
     await assertSucceeds(set(ref(db('x'), 'club/stands'), stands));
+    await assertSucceeds(set(ref(db('x'), 'club/stands'), { s000: { ...stands.s000, g: 'Dolina' } }));
     await assertSucceeds(get(ref(db('x'), 'club/stands')));
     await assertFails(get(ref(db('stranger'), 'club/stands')));
     await assertFails(set(ref(db('x'), 'club/stands'), { s000: { ...stands.s000, k: 'bunkier' } }));
